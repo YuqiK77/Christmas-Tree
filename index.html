@@ -12,7 +12,7 @@
     background: radial-gradient(1200px 700px at 50% 18%, #173b2a 0%, #0a1f2e 52%, #050d18 100%);
     color: #fff8e7;
   }
-  #scene { position: fixed; inset: 0; }
+  #scene { touch-action: none; cursor: grab; position: fixed; inset: 0; }
   canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
   #photos { position: absolute; inset: 0; pointer-events: none; }
   .photo {
@@ -75,6 +75,7 @@
                border-bottom-width: 42px; border-radius: 8px; box-shadow: 0 24px 70px rgba(0,0,0,.6); }
   #modal figcaption { margin-top: -34px; position: relative; color: #5b4636; font-weight: 700; }
   #closeModal { position: fixed; top: 18px; right: 18px; background: #fff8e7; color: #173b2a; }
+  #deletePhoto { margin-top: 14px; background: #b3261e; color: #fff; }
   @media (max-width: 640px) {
     .photo { width: 68px; height: 84px; padding: 5px 5px 18px; }
     #panel { bottom: 12px; }
@@ -90,7 +91,7 @@
 
 <header>
   <h1 id="title">Our Team Christmas Tree</h1>
-  <p>Upload a photo and hang it on our tree. Click any photo to see it up close.</p>
+  <p>Upload a photo and hang it on our tree. Drag to spin the tree. Click any photo to see it up close.</p>
 </header>
 
 <div id="panel">
@@ -107,6 +108,7 @@
   <figure>
     <img id="modalImg" alt="Team photo">
     <figcaption id="modalCap"></figcaption>
+    <button id="deletePhoto" type="button" hidden>Delete this photo</button>
   </figure>
 </div>
 
@@ -276,21 +278,76 @@ function draw(now) {
   }
 }
 
+let velocity = 0.0016;   // radians per frame; drag to spin, flick for inertia
 function tick(now) {
-  rotation += 0.0016;
+  if (!dragging) {
+    rotation += velocity;
+    velocity += (0.0016 - velocity) * 0.02;   // ease back to a gentle auto-spin
+  }
   draw(now);
   layout();
   requestAnimationFrame(tick);
 }
 requestAnimationFrame(tick);
 
+/* ---------- drag / swipe to spin ---------- */
+const scene = document.getElementById("scene");
+let dragging = false, lastX = 0, dragDist = 0, suppressClick = false;
+scene.addEventListener("pointerdown", e => {
+  dragging = true; lastX = e.clientX; dragDist = 0;
+  scene.classList.add("dragging");
+  scene.setPointerCapture(e.pointerId);
+});
+scene.addEventListener("pointermove", e => {
+  if (!dragging) return;
+  const dx = e.clientX - lastX;
+  lastX = e.clientX;
+  dragDist += Math.abs(dx);
+  rotation += dx * 0.008;
+  velocity = dx * 0.008;
+});
+function endDrag() {
+  if (!dragging) return;
+  dragging = false;
+  scene.classList.remove("dragging");
+  if (dragDist > 8) suppressClick = true;   // a swipe shouldn't open a photo
+}
+scene.addEventListener("pointerup", endDrag);
+scene.addEventListener("pointercancel", endDrag);
+scene.addEventListener("click", e => {
+  if (suppressClick) { e.stopPropagation(); e.preventDefault(); suppressClick = false; }
+}, true);
+
 /* ---------- modal ---------- */
 const modal = document.getElementById("modal");
+let currentPhoto = null;
 function openModal(p) {
+  currentPhoto = p;
   document.getElementById("modalImg").src = p.url;
   document.getElementById("modalCap").textContent = p.caption || "";
+  document.getElementById("deletePhoto").hidden = !(configured && p.name);
   modal.classList.add("open");
 }
+document.getElementById("deletePhoto").addEventListener("click", async () => {
+  if (!currentPhoto || !currentPhoto.name) return;
+  if (!confirm("Delete this photo from the tree for everyone?")) return;
+  const btn = document.getElementById("deletePhoto");
+  btn.disabled = true; btn.textContent = "Deleting…";
+  try {
+    const res = await fetch(`${SUPABASE_URL}/storage/v1/object/${BUCKET}/${encodeURIComponent(currentPhoto.name)}`, {
+      method: "DELETE", headers: authHeaders()
+    });
+    if (!res.ok) throw new Error("delete failed: " + res.status);
+    modal.classList.remove("open");
+    setStatus("Photo deleted.");
+    sharedPhotos = await loadSharedPhotos();
+    setPhotos(sharedPhotos);
+  } catch (err) {
+    setStatus("Could not delete: " + err.message);
+  } finally {
+    btn.disabled = false; btn.textContent = "Delete this photo";
+  }
+});
 document.getElementById("closeModal").addEventListener("click", () => modal.classList.remove("open"));
 modal.addEventListener("click", e => { if (e.target === modal) modal.classList.remove("open"); });
 addEventListener("keydown", e => { if (e.key === "Escape") modal.classList.remove("open"); });
@@ -321,7 +378,7 @@ async function loadSharedPhotos() {
   });
   if (!res.ok) throw new Error("list failed: " + res.status);
   const files = (await res.json()).filter(f => f.name && /\.jpe?g$/i.test(f.name));
-  return files.map(f => ({url: publicUrl(f.name), caption: captionFromName(f.name)}));
+  return files.map(f => ({url: publicUrl(f.name), caption: captionFromName(f.name), name: f.name}));
 }
 
 async function uploadShared(blob, caption) {
@@ -333,17 +390,30 @@ async function uploadShared(blob, caption) {
     body: blob
   });
   if (!res.ok) throw new Error("upload failed: " + res.status + " " + (await res.text()).slice(0, 160));
-  return {url: publicUrl(name), caption: caption || ""};
+  return {url: publicUrl(name), caption: caption || "", name};
 }
 
 /* ---------- image compression (keeps uploads small & fast) ---------- */
 async function compress(file) {
-  const bmp = await createImageBitmap(file);
+  let bmp;
+  try {
+    bmp = await createImageBitmap(file);
+  } catch (e) {
+    // iPhone HEIC photos can fail createImageBitmap; decode via <img> instead.
+    bmp = await new Promise((resolve, reject) => {
+      const url = URL.createObjectURL(file);
+      const img = new Image();
+      img.onload = () => { URL.revokeObjectURL(url); resolve(img); };
+      img.onerror = () => { URL.revokeObjectURL(url); reject(new Error("could not decode " + (file.type || file.name))); };
+      img.src = url;
+    });
+  }
+  const w = bmp.naturalWidth || bmp.width, h = bmp.naturalHeight || bmp.height;
   const maxSide = 1200;
-  const scale = Math.min(1, maxSide / Math.max(bmp.width, bmp.height));
+  const scale = Math.min(1, maxSide / Math.max(w, h));
   const c = document.createElement("canvas");
-  c.width = Math.round(bmp.width * scale);
-  c.height = Math.round(bmp.height * scale);
+  c.width = Math.round(w * scale);
+  c.height = Math.round(h * scale);
   c.getContext("2d").drawImage(bmp, 0, 0, c.width, c.height);
   return new Promise(resolve => c.toBlob(resolve, "image/jpeg", 0.85));
 }
@@ -370,7 +440,7 @@ async function handleFiles(fileList) {
       setPhotos(sharedPhotos);
     } catch (err) {
       console.error(err);
-      setStatus("One photo failed to upload. Check the Supabase setup in README.md, then try again.");
+      setStatus("Upload failed: " + err.message);
     }
   }
   if (ok) {
