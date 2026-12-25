@@ -1,0 +1,413 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Our Team Christmas Tree</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; overflow: hidden; }
+  body {
+    font-family: ui-rounded, system-ui, -apple-system, "Segoe UI", sans-serif;
+    background: radial-gradient(1200px 700px at 50% 18%, #173b2a 0%, #0a1f2e 52%, #050d18 100%);
+    color: #fff8e7;
+  }
+  #scene { position: fixed; inset: 0; }
+  canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+  #photos { position: absolute; inset: 0; pointer-events: none; }
+  .photo {
+    position: absolute; left: 0; top: 0; width: 92px; height: 112px;
+    background: #fffdf5; padding: 6px 6px 22px; border-radius: 6px;
+    box-shadow: 0 10px 28px rgba(0,0,0,.45);
+    pointer-events: auto; cursor: pointer; will-change: transform;
+  }
+  .photo img, .photo .ph {
+    width: 100%; height: 100%; object-fit: cover; display: block; border-radius: 3px;
+  }
+  .photo .ph {
+    display: grid; place-items: center; text-align: center; padding: 8px;
+    font-size: 12px; font-weight: 700; color: rgba(255,255,255,.92);
+  }
+  .photo .cap {
+    position: absolute; left: 6px; right: 6px; bottom: 4px; height: 16px;
+    font-size: 11px; line-height: 16px; text-align: center; color: #5b4636;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  header {
+    position: fixed; top: 22px; left: 0; right: 0; text-align: center;
+    pointer-events: none; padding: 0 16px; z-index: 5;
+  }
+  h1 { margin: 0; font-size: clamp(28px, 5vw, 54px); letter-spacing: .02em;
+       text-shadow: 0 4px 24px rgba(0,0,0,.55); }
+  header p { margin: 6px 0 0; opacity: .86; font-size: clamp(13px, 2vw, 16px); }
+  #panel {
+    position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%);
+    z-index: 6; display: flex; gap: 10px; align-items: center; flex-wrap: wrap;
+    justify-content: center; width: min(94vw, 760px);
+    background: rgba(8, 24, 20, .62); border: 1px solid rgba(255,248,231,.22);
+    backdrop-filter: blur(10px); border-radius: 18px; padding: 12px 14px;
+  }
+  #panel input[type="text"] {
+    border: 1px solid rgba(255,248,231,.3); background: rgba(255,255,255,.08);
+    color: #fff8e7; border-radius: 999px; padding: 10px 14px; outline: none; width: 170px;
+  }
+  #panel input::placeholder { color: rgba(255,248,231,.65); }
+  button, .uploadBtn {
+    border: 0; border-radius: 999px; padding: 11px 18px; cursor: pointer;
+    font-weight: 800; font-size: 15px;
+  }
+  .uploadBtn { background: #e63950; color: white; box-shadow: 0 8px 22px rgba(230,57,80,.35); }
+  .uploadBtn:hover { background: #f04a63; }
+  #status { width: 100%; text-align: center; font-size: 13px; opacity: .88; min-height: 17px; }
+  #dropHint {
+    position: fixed; inset: 14px; border: 2px dashed rgba(255,248,231,.75);
+    border-radius: 24px; display: none; place-items: center; z-index: 20;
+    background: rgba(5,13,24,.55); font-size: 26px; font-weight: 800; pointer-events: none;
+  }
+  body.dragging #dropHint { display: grid; }
+  #modal {
+    position: fixed; inset: 0; z-index: 30; display: none; place-items: center;
+    background: rgba(3,8,14,.78); padding: 24px;
+  }
+  #modal.open { display: grid; }
+  #modal figure { margin: 0; max-width: min(92vw, 760px); text-align: center; }
+  #modal img { max-width: 100%; max-height: 78vh; border: 10px solid #fffdf5;
+               border-bottom-width: 42px; border-radius: 8px; box-shadow: 0 24px 70px rgba(0,0,0,.6); }
+  #modal figcaption { margin-top: -34px; position: relative; color: #5b4636; font-weight: 700; }
+  #closeModal { position: fixed; top: 18px; right: 18px; background: #fff8e7; color: #173b2a; }
+  @media (max-width: 640px) {
+    .photo { width: 68px; height: 84px; padding: 5px 5px 18px; }
+    #panel { bottom: 12px; }
+    #panel input[type="text"] { width: 140px; }
+  }
+</style>
+</head>
+<body>
+<div id="scene">
+  <canvas id="bg"></canvas>
+  <div id="photos"></div>
+</div>
+
+<header>
+  <h1 id="title">Our Team Christmas Tree</h1>
+  <p>Upload a photo and hang it on our tree. Click any photo to see it up close.</p>
+</header>
+
+<div id="panel">
+  <input id="nameInput" type="text" maxlength="24" placeholder="Your name (optional)">
+  <label class="uploadBtn" for="fileInput">Upload photos</label>
+  <input id="fileInput" type="file" accept="image/*" multiple hidden>
+  <div id="status">Loading photos…</div>
+</div>
+
+<div id="dropHint">Drop photos to hang them on the tree</div>
+
+<div id="modal" role="dialog" aria-modal="true">
+  <button id="closeModal" type="button">Close</button>
+  <figure>
+    <img id="modalImg" alt="Team photo">
+    <figcaption id="modalCap"></figcaption>
+  </figure>
+</div>
+
+<script>
+/* ===================== EDIT THESE 4 LINES ===================== */
+const TEAM_NAME = "Our Team";                 // shown in the title
+const SUPABASE_URL = "";                      // e.g. "https://abcd1234.supabase.co"
+const SUPABASE_ANON_KEY = "";                 // Supabase -> Settings -> API -> anon public key
+const BUCKET = "tree-photos";                 // must match the bucket you create in Supabase
+/* =============================================================== */
+
+document.getElementById("title").textContent = TEAM_NAME + " Christmas Tree";
+document.title = TEAM_NAME + " Christmas Tree";
+
+const statusEl = document.getElementById("status");
+const photosEl = document.getElementById("photos");
+const configured = Boolean(SUPABASE_URL && SUPABASE_ANON_KEY);
+
+const gradients = [
+  "linear-gradient(135deg,#e63950,#ff9e6d)", "linear-gradient(135deg,#1d7a4f,#8fd14f)",
+  "linear-gradient(135deg,#f4b942,#e63950)", "linear-gradient(135deg,#2a6fdb,#7bd3f7)",
+  "linear-gradient(135deg,#7b4bb7,#e66bb7)", "linear-gradient(135deg,#0f766e,#5eead4)"
+];
+
+let photos = [];        // {url, caption, placeholder}
+let cards = [];         // DOM elements, same order as photos
+let rotation = 0;
+
+function setStatus(msg) { statusEl.textContent = msg; }
+
+function placeholders(n) {
+  return Array.from({length: n}, (_, i) => ({
+    url: "", caption: "your photo here", placeholder: gradients[i % gradients.length]
+  }));
+}
+
+function renderCards() {
+  photosEl.innerHTML = "";
+  cards = photos.map((p, i) => {
+    const el = document.createElement("div");
+    el.className = "photo";
+    if (p.url) {
+      const img = document.createElement("img");
+      img.src = p.url; img.alt = p.caption || "Team photo"; img.loading = "lazy";
+      el.appendChild(img);
+      el.addEventListener("click", () => openModal(p));
+    } else {
+      const ph = document.createElement("div");
+      ph.className = "ph"; ph.style.background = p.placeholder;
+      ph.textContent = "★";
+      el.appendChild(ph);
+    }
+    const cap = document.createElement("div");
+    cap.className = "cap"; cap.textContent = p.caption || "";
+    el.appendChild(cap);
+    photosEl.appendChild(el);
+    return el;
+  });
+}
+
+function setPhotos(list) {
+  // Always show at least 18 ornaments so the tree looks full.
+  photos = list.length >= 18 ? list.slice(0, 60) : list.concat(placeholders(18 - list.length));
+  renderCards();
+}
+
+/* ---------- layout: photos spiral around a cone ---------- */
+function layout() {
+  const w = innerWidth, h = innerHeight;
+  const cx = w / 2, top = h * 0.20, bottom = h * 0.82;
+  const maxR = Math.min(w * 0.36, 340);
+  const n = cards.length;
+  cards.forEach((el, i) => {
+    const t = n === 1 ? 0.5 : i / (n - 1);          // 0 = top, 1 = bottom
+    const y = top + t * (bottom - top);
+    const r = 26 + t * maxR;
+    const theta = i * 2.399963 + rotation;           // golden angle spiral
+    const x = cx + Math.cos(theta) * r;
+    const z = Math.sin(theta);                       // -1 back, 1 front
+    const scale = 0.62 + (z + 1) / 2 * 0.55 + t * 0.18;
+    el.style.transform =
+      `translate(${x}px, ${y}px) translate(-50%,-50%) scale(${scale}) rotate(${Math.cos(theta) * 5}deg)`;
+    el.style.zIndex = String(Math.round((z + 1) * 100));
+    el.style.opacity = String(0.55 + (z + 1) / 2 * 0.45);
+  });
+}
+
+/* ---------- background: tree, lights, snow ---------- */
+const canvas = document.getElementById("bg");
+const ctx = canvas.getContext("2d");
+let snow = [], lights = [];
+
+function resize() {
+  canvas.width = innerWidth * devicePixelRatio;
+  canvas.height = innerHeight * devicePixelRatio;
+  ctx.setTransform(devicePixelRatio, 0, 0, devicePixelRatio, 0, 0);
+  snow = Array.from({length: 160}, () => ({
+    x: Math.random() * innerWidth, y: Math.random() * innerHeight,
+    r: 0.8 + Math.random() * 2.4, s: 0.25 + Math.random() * 0.9, drift: Math.random() * 6.28
+  }));
+  lights = Array.from({length: 130}, (_, i) => {
+    const t = Math.random();
+    return { t, a: Math.random() * 6.28, hue: [350, 45, 130, 205, 280][i % 5], p: Math.random() * 6.28 };
+  });
+}
+addEventListener("resize", resize); resize();
+
+function draw(now) {
+  const w = innerWidth, h = innerHeight, cx = w / 2;
+  ctx.clearRect(0, 0, w, h);
+
+  // trunk
+  ctx.fillStyle = "#5b3a24";
+  ctx.fillRect(cx - 16, h * 0.82, 32, h * 0.09);
+
+  // layered foliage
+  const top = h * 0.16, bottom = h * 0.86, maxR = Math.min(w * 0.42, 400);
+  for (let layer = 0; layer < 7; layer++) {
+    const t0 = layer / 7, t1 = (layer + 1.25) / 7;
+    const y0 = top + t0 * (bottom - top), y1 = top + t1 * (bottom - top);
+    const r1 = 30 + t1 * maxR;
+    const grad = ctx.createLinearGradient(cx - r1, y0, cx + r1, y1);
+    grad.addColorStop(0, "#0d3b26"); grad.addColorStop(0.5, "#17603c"); grad.addColorStop(1, "#0a2f1f");
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.moveTo(cx, y0);
+    ctx.quadraticCurveTo(cx + r1 * 0.72, y0 + (y1 - y0) * 0.55, cx + r1, y1);
+    ctx.quadraticCurveTo(cx, y1 + 26, cx - r1, y1);
+    ctx.quadraticCurveTo(cx - r1 * 0.72, y0 + (y1 - y0) * 0.55, cx, y0);
+    ctx.fill();
+  }
+
+  // twinkling lights on the cone
+  for (const L of lights) {
+    const y = top + L.t * (bottom - top);
+    const r = 24 + L.t * maxR * 0.96;
+    const x = cx + Math.cos(L.a + rotation) * r;
+    const front = (Math.sin(L.a + rotation) + 1) / 2;
+    const tw = 0.45 + 0.55 * Math.abs(Math.sin(now / 700 + L.p));
+    ctx.beginPath();
+    ctx.arc(x, y, 2.2 + front * 1.8, 0, 6.29);
+    ctx.fillStyle = `hsla(${L.hue}, 95%, 68%, ${0.25 + front * 0.75 * tw})`;
+    ctx.shadowColor = `hsl(${L.hue}, 95%, 65%)`; ctx.shadowBlur = 12 * tw;
+    ctx.fill(); ctx.shadowBlur = 0;
+  }
+
+  // star
+  const sx = cx, sy = top - 26, R = 26, r = 11;
+  ctx.beginPath();
+  for (let i = 0; i < 10; i++) {
+    const rad = i % 2 ? r : R, a = -Math.PI / 2 + i * Math.PI / 5;
+    const px = sx + Math.cos(a) * rad, py = sy + Math.sin(a) * rad;
+    i ? ctx.lineTo(px, py) : ctx.moveTo(px, py);
+  }
+  ctx.closePath();
+  ctx.fillStyle = "#ffd95e"; ctx.shadowColor = "#ffd95e"; ctx.shadowBlur = 26;
+  ctx.fill(); ctx.shadowBlur = 0;
+
+  // snow
+  ctx.fillStyle = "rgba(255,255,255,.9)";
+  for (const f of snow) {
+    f.y += f.s; f.drift += 0.008;
+    if (f.y > h + 4) { f.y = -4; f.x = Math.random() * w; }
+    ctx.beginPath();
+    ctx.arc(f.x + Math.sin(f.drift) * 14, f.y, f.r, 0, 6.29);
+    ctx.fill();
+  }
+}
+
+function tick(now) {
+  rotation += 0.0016;
+  draw(now);
+  layout();
+  requestAnimationFrame(tick);
+}
+requestAnimationFrame(tick);
+
+/* ---------- modal ---------- */
+const modal = document.getElementById("modal");
+function openModal(p) {
+  document.getElementById("modalImg").src = p.url;
+  document.getElementById("modalCap").textContent = p.caption || "";
+  modal.classList.add("open");
+}
+document.getElementById("closeModal").addEventListener("click", () => modal.classList.remove("open"));
+modal.addEventListener("click", e => { if (e.target === modal) modal.classList.remove("open"); });
+addEventListener("keydown", e => { if (e.key === "Escape") modal.classList.remove("open"); });
+
+/* ---------- Supabase storage (shared uploads) ---------- */
+function authHeaders(extra) {
+  return Object.assign({
+    "apikey": SUPABASE_ANON_KEY,
+    "Authorization": "Bearer " + SUPABASE_ANON_KEY
+  }, extra || {});
+}
+function publicUrl(name) {
+  return `${SUPABASE_URL}/storage/v1/object/public/${BUCKET}/${encodeURIComponent(name)}`;
+}
+function captionFromName(name) {
+  const m = name.match(/__(.+)\.jpg$/i);
+  return m ? m[1].replace(/[-_]+/g, " ") : "";
+}
+
+async function loadSharedPhotos() {
+  const res = await fetch(`${SUPABASE_URL}/storage/v1/object/list/${BUCKET}`, {
+    method: "POST",
+    headers: authHeaders({"Content-Type": "application/json"}),
+    body: JSON.stringify({prefix: "", limit: 100, sortBy: {column: "created_at", order: "desc"}})
+  });
+  if (!res.ok) throw new Error("list failed: " + res.status);
+  const files = (await res.json()).filter(f => f.name && /\.jpe?g$/i.test(f.name));
+  return files.map(f => ({url: publicUrl(f.name), caption: captionFromName(f.name)}));
+}
+
+async function uploadShared(blob, caption) {
+  const safe = (caption || "team").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "team";
+  const name = `${Date.now()}_${Math.random().toString(36).slice(2, 8)}__${safe}.jpg`;
+  const res = await fetch(`${SUPABASE_URL}/storage/v1/object/${BUCKET}/${name}`, {
+    method: "POST",
+    headers: authHeaders({"Content-Type": "image/jpeg", "x-upsert": "false"}),
+    body: blob
+  });
+  if (!res.ok) throw new Error("upload failed: " + res.status + " " + (await res.text()).slice(0, 160));
+  return {url: publicUrl(name), caption: caption || ""};
+}
+
+/* ---------- image compression (keeps uploads small & fast) ---------- */
+async function compress(file) {
+  const bmp = await createImageBitmap(file);
+  const maxSide = 1200;
+  const scale = Math.min(1, maxSide / Math.max(bmp.width, bmp.height));
+  const c = document.createElement("canvas");
+  c.width = Math.round(bmp.width * scale);
+  c.height = Math.round(bmp.height * scale);
+  c.getContext("2d").drawImage(bmp, 0, 0, c.width, c.height);
+  return new Promise(resolve => c.toBlob(resolve, "image/jpeg", 0.85));
+}
+
+/* ---------- upload handling ---------- */
+let sharedPhotos = [];
+
+async function handleFiles(fileList) {
+  const files = [...fileList].filter(f => f.type.startsWith("image/")).slice(0, 10);
+  if (!files.length) { setStatus("Please choose image files (JPG / PNG / WebP)."); return; }
+  const caption = document.getElementById("nameInput").value.trim();
+  setStatus(`Hanging ${files.length} photo${files.length > 1 ? "s" : ""} on the tree…`);
+  let ok = 0;
+  for (const file of files) {
+    try {
+      const blob = await compress(file);
+      if (!blob) throw new Error("could not read image");
+      if (configured) {
+        sharedPhotos.unshift(await uploadShared(blob, caption));
+      } else {
+        sharedPhotos.unshift({url: URL.createObjectURL(blob), caption});
+      }
+      ok++;
+      setPhotos(sharedPhotos);
+    } catch (err) {
+      console.error(err);
+      setStatus("One photo failed to upload. Check the Supabase setup in README.md, then try again.");
+    }
+  }
+  if (ok) {
+    setStatus(configured
+      ? `Done — ${ok} photo${ok > 1 ? "s are" : " is"} on the tree for everyone to see.`
+      : `Preview only: ${ok} photo${ok > 1 ? "s" : ""} shown in your browser. Add Supabase keys (see README) so the whole team sees them.`);
+  }
+}
+
+document.getElementById("fileInput").addEventListener("change", e => {
+  handleFiles(e.target.files);
+  e.target.value = "";
+});
+addEventListener("dragover", e => { e.preventDefault(); document.body.classList.add("dragging"); });
+addEventListener("dragleave", e => { if (!e.relatedTarget) document.body.classList.remove("dragging"); });
+addEventListener("drop", e => {
+  e.preventDefault();
+  document.body.classList.remove("dragging");
+  handleFiles(e.dataTransfer.files);
+});
+
+/* ---------- start ---------- */
+(async () => {
+  if (!configured) {
+    setPhotos([]);
+    setStatus("Demo mode: uploads preview in your browser only. Follow README.md to connect Supabase so the whole team shares one tree.");
+    return;
+  }
+  try {
+    sharedPhotos = await loadSharedPhotos();
+    setPhotos(sharedPhotos);
+    setStatus(sharedPhotos.length
+      ? `${sharedPhotos.length} team photos on the tree. Add yours!`
+      : "No photos yet — be the first to hang one on the tree.");
+  } catch (err) {
+    console.error(err);
+    setPhotos([]);
+    setStatus("Could not load shared photos. Check SUPABASE_URL / anon key / bucket policies (README.md).");
+  }
+})();
+</script>
+</body>
+</html>
