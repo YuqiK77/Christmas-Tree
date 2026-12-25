@@ -112,9 +112,9 @@
 
 <script>
 /* ===================== EDIT THESE 4 LINES ===================== */
-const TEAM_NAME = "Our Team";                 // shown in the title
-const SUPABASE_URL = "";                      // e.g. "https://abcd1234.supabase.co"
-const SUPABASE_ANON_KEY = "";                 // Supabase -> Settings -> API -> anon public key
+const TEAM_NAME = "Customer Insights 2026";   // shown in the title
+const SUPABASE_URL = "https://tqqhoafkkpotqiqspdul.supabase.co";
+const SUPABASE_ANON_KEY = "sb_publishable_65zRiuYwUVYAWsFOa8G1WA_NafL7Z4m";                 // Supabase -> Settings -> API -> anon public key
 const BUCKET = "tree-photos";                 // must match the bucket you create in Supabase
 /* =============================================================== */
 
@@ -297,10 +297,13 @@ addEventListener("keydown", e => { if (e.key === "Escape") modal.classList.remov
 
 /* ---------- Supabase storage (shared uploads) ---------- */
 function authHeaders(extra) {
-  return Object.assign({
-    "apikey": SUPABASE_ANON_KEY,
-    "Authorization": "Bearer " + SUPABASE_ANON_KEY
-  }, extra || {});
+  // New publishable keys (sb_publishable_...) go in the apikey header only;
+  // legacy anon JWT keys also go in Authorization: Bearer.
+  const headers = {"apikey": SUPABASE_ANON_KEY};
+  if (!SUPABASE_ANON_KEY.startsWith("sb_")) {
+    headers["Authorization"] = "Bearer " + SUPABASE_ANON_KEY;
+  }
+  return Object.assign(headers, extra || {});
 }
 function publicUrl(name) {
   return `${SUPABASE_URL}/storage/v1/object/public/${BUCKET}/${encodeURIComponent(name)}`;
